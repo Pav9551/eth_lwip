@@ -25,7 +25,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include "lwip/sockets.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -146,11 +146,76 @@ void StartDefaultTask(void *argument)
   /* init code for LWIP */
   MX_LWIP_Init();
   /* USER CODE BEGIN StartDefaultTask */
-  /* Infinite loop */
+  /* Infinite loop
   for(;;)
   {
     osDelay(1);
+  }*/
+
+  int sock;
+  int rxLen;
+
+  static uint8_t rxBuffer[1472];
+
+  struct sockaddr_in serverAddr = {0};
+  struct sockaddr_in clientAddr = {0};
+
+  // Создание UDP-сокета
+  sock = lwip_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+
+  if (sock < 0)
+  {
+      for (;;)
+          osDelay(1000);
   }
+
+  // Настройка локального адреса
+  serverAddr.sin_family = AF_INET;
+  serverAddr.sin_port = htons(5000);
+  serverAddr.sin_addr.s_addr = INADDR_ANY;
+
+  // Привязка сокета к порту
+  if (lwip_bind(sock,
+                (struct sockaddr *)&serverAddr,
+                sizeof(serverAddr)) < 0)
+  {
+      lwip_close(sock);
+
+      for (;;)
+          osDelay(1000);
+  }
+
+  // Основной цикл UDP-сервера
+  for (;;)
+  {
+      socklen_t clientLen = sizeof(clientAddr);
+
+      rxLen = lwip_recvfrom(
+          sock,
+          rxBuffer,
+          sizeof(rxBuffer),
+          0,
+          (struct sockaddr *)&clientAddr,
+          &clientLen
+      );
+
+      if (rxLen >= 0)
+      {
+          lwip_sendto(
+              sock,
+              rxBuffer,
+              rxLen,
+              0,
+              (struct sockaddr *)&clientAddr,
+              clientLen
+          );
+      }
+      else
+      {
+          osDelay(10);
+      }
+  }
+
   /* USER CODE END StartDefaultTask */
 }
 
