@@ -96,7 +96,9 @@ int main(void)
   MX_TIM2_Init();
   MX_SPI2_Init();
   /* USER CODE BEGIN 2 */
-
+  // Задержка для стабилизации аппаратной части
+  // Ethernet перед инициализацией LwIP.
+  HAL_Delay(2000);
   /* USER CODE END 2 */
 
   /* Init scheduler */
