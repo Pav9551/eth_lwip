@@ -26,6 +26,8 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "lwip/sockets.h"
+#include <rmw_microros/rmw_microros.h>
+#include <uxr/client/transport.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -45,19 +47,45 @@
 
 /* Private variables ---------------------------------------------------------*/
 /* USER CODE BEGIN Variables */
+static char agent_ip[] = "192.168.1.122";
 
+volatile int32_t uros_transport_result = -1;
+volatile int32_t uros_ping_result = -1;
+
+volatile uint32_t uros_ping_ok = 0;
+volatile uint32_t uros_ping_fail = 0;
+
+volatile uint32_t free_heap = 0;
+volatile uint32_t min_free_heap = 0;
 /* USER CODE END Variables */
 /* Definitions for defaultTask */
 osThreadId_t defaultTaskHandle;
 const osThreadAttr_t defaultTask_attributes = {
   .name = "defaultTask",
-  .stack_size = 1024 * 4,
+  .stack_size = 3000 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 
 /* Private function prototypes -----------------------------------------------*/
 /* USER CODE BEGIN FunctionPrototypes */
+bool cubemx_transport_open(
+    struct uxrCustomTransport *transport);
 
+bool cubemx_transport_close(
+    struct uxrCustomTransport *transport);
+
+size_t cubemx_transport_write(
+    struct uxrCustomTransport *transport,
+    const uint8_t *buf,
+    size_t len,
+    uint8_t *err);
+
+size_t cubemx_transport_read(
+    struct uxrCustomTransport *transport,
+    uint8_t *buf,
+    size_t len,
+    int timeout,
+    uint8_t *err);
 /* USER CODE END FunctionPrototypes */
 
 void StartDefaultTask(void *argument);
@@ -144,78 +172,49 @@ void MX_FREERTOS_Init(void) {
 void StartDefaultTask(void *argument)
 {
   /* init code for LWIP */
-  //osDelay(2000);  // Диагностическая задержка
   MX_LWIP_Init();
   /* USER CODE BEGIN StartDefaultTask */
-  /* Infinite loop
-  for(;;)
-  {
-    osDelay(1);
-  }*/
 
-  int sock;
-  int rxLen;
+  osDelay(1000);
 
-  static uint8_t rxBuffer[1472];
+  // Регистрация UDP-транспорта
+  uros_transport_result = rmw_uros_set_custom_transport(
+      false,
+      agent_ip,
+      cubemx_transport_open,
+      cubemx_transport_close,
+      cubemx_transport_write,
+      cubemx_transport_read
+  );
 
-  struct sockaddr_in serverAddr = {0};
-  struct sockaddr_in clientAddr = {0};
-
-  // Создание UDP-сокета
-  sock = lwip_socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-
-  if (sock < 0)
+  if (uros_transport_result != RMW_RET_OK)
   {
       for (;;)
+      {
           osDelay(1000);
+      }
   }
 
-  // Настройка локального адреса
-  serverAddr.sin_family = AF_INET;
-  serverAddr.sin_port = htons(5000);
-  serverAddr.sin_addr.s_addr = INADDR_ANY;
-
-  // Привязка сокета к порту
-  if (lwip_bind(sock,
-                (struct sockaddr *)&serverAddr,
-                sizeof(serverAddr)) < 0)
-  {
-      lwip_close(sock);
-
-      for (;;)
-          osDelay(1000);
-  }
-
-  // Основной цикл UDP-сервера
+  // Проверка доступности агента
   for (;;)
   {
-      socklen_t clientLen = sizeof(clientAddr);
+      uros_ping_result = rmw_uros_ping_agent(1000, 1);
 
-      rxLen = lwip_recvfrom(
-          sock,
-          rxBuffer,
-          sizeof(rxBuffer),
-          0,
-          (struct sockaddr *)&clientAddr,
-          &clientLen
-      );
-
-      if (rxLen >= 0)
+      if (uros_ping_result == RMW_RET_OK)
       {
-          lwip_sendto(
-              sock,
-              rxBuffer,
-              rxLen,
-              0,
-              (struct sockaddr *)&clientAddr,
-              clientLen
-          );
+          uros_ping_ok++;
       }
       else
       {
-          osDelay(10);
+          uros_ping_fail++;
       }
+
+      free_heap = xPortGetFreeHeapSize();
+      min_free_heap = xPortGetMinimumEverFreeHeapSize();
+
+      osDelay(1000);
   }
+
 
   /* USER CODE END StartDefaultTask */
 }
